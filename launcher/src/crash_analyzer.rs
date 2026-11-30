@@ -156,13 +156,95 @@ pub fn analyze_post_game(base_dir: &Path, exit_code: Option<i32>) -> Option<Cras
         });
     }
 
-    // 4. Check for Assertion Failure or SIGSEGV
-    if tail_str.contains("Assertion failed") || tail_str.contains("SIGSEGV") || tail_str.contains("panic") || (exit_code.is_some() && exit_code != Some(0)) {
+    // 4. Check for Missing Shared Dynamic Libraries (libavcodec, libfmt, libZydis, etc.)
+    if tail_str.contains("error while loading shared libraries:") || tail_str.contains("cannot open shared object file") {
+        let missing_lib = extract_missing_library(&tail_str);
+        let lib_display = missing_lib.as_deref().unwrap_or("Bilinmeyen Kütüphane");
+        return Some(CrashDiagnosis {
+            title: format!("💥 Eksik Dinamik Kütüphane Algılandı ({})", lib_display),
+            description: format!("Oyun motoru başlatılırken sistemde veya 'bin/lib' dizininde '{}' kütüphanesi bulunamadığı için çalıştırılamadı.", lib_display),
+            recommendation: "Launcher'ın güncel sürümünü (LD_LIBRARY_PATH içeren) kullandığınızdan emin olun. 'bin/lib' ve 'bin/gpu' dizinlerinde kütüphanelerin mevcut olduğunu kontrol edin veya Launcher'ı yeniden başlatın.".to_string(),
+            log_snippet: extract_relevant_snippet(&tail_str, "shared libraries"),
+        });
+    }
+
+    // 5. Check for Permission Denied (Exit Code 126 or Permission Denied in log)
+    if exit_code == Some(126) || tail_str.contains("Permission denied") {
+        return Some(CrashDiagnosis {
+            title: "💥 Çalıştırma İzni Reddedildi (Permission Denied)".to_string(),
+            description: "Oyun motoru ('bin/gow3-probe' veya 'bin/spartanport-probe') veya kütüphaneleri için çalıştırma izni (+x) bulunmuyor.".to_string(),
+            recommendation: "Terminalde 'chmod +x bin/gow3-probe bin/spartanport-probe gow3-launcher' komutunu çalıştırarak gerekli izinleri verin.".to_string(),
+            log_snippet: extract_relevant_snippet(&tail_str, "Permission denied"),
+        });
+    }
+
+    // 6. Check for Binary / Executable Not Found (Exit Code 127)
+    if exit_code == Some(127) {
+        return Some(CrashDiagnosis {
+            title: "💥 Oyun Motoru Bulunamadı (Exit Code 127)".to_string(),
+            description: "Oyun motoru ikili dosyası ('bin/gow3-probe' veya 'bin/spartanport-probe') belirtilen yolda bulunamadı veya bağımlılıkları yüklenemedi.".to_string(),
+            recommendation: "Oyun motoru dosyalarının 'bin/' klasöründe eksiksiz mevcut olduğunu kontrol edin veya Launcher üzerinden motoru yeniden indirin.".to_string(),
+            log_snippet: tail_lines.iter().rev().take(10).cloned().collect::<Vec<&str>>().join("\n"),
+        });
+    }
+
+    // 7. Check for Missing Game Files or Mount Failure
+    if tail_str.contains("Failed to mount") || tail_str.contains("eboot.bin: No such file") || tail_str.contains("eboot.bin not found") {
+        return Some(CrashDiagnosis {
+            title: "💥 Oyun Dosyaları veya EBOOT Okunamadı".to_string(),
+            description: "Oyunun ana veri klasörü (CUSA01715) veya eboot.bin dosyası bulunamadı ya da açılamadı.".to_string(),
+            recommendation: "Launcher ayarlarından CUSA01715 oyun dizininin doğru seçildiğinden ve eboot.bin dosyasının klasörde bulunduğundan emin olun.".to_string(),
+            log_snippet: extract_relevant_snippet(&tail_str, "mount"),
+        });
+    }
+
+    // 8. Check for Unresolved Symbol / Linker Error
+    if tail_str.contains("symbol lookup error") || tail_str.contains("undefined symbol") || tail_str.contains("Failed to resolve import") {
+        return Some(CrashDiagnosis {
+            title: "💥 Sembol Çözümleme Hatası (Symbol Lookup Error)".to_string(),
+            description: "Oyun motoru veya kütüphaneler arasında içe aktarılan bir fonksiyon sembolü çözümlenemedi.".to_string(),
+            recommendation: "Kullanılan motor sürümünün oyun sürümü (CUSA01715) ile tam uyumlu olduğundan emin olun veya motoru güncelleyin.".to_string(),
+            log_snippet: extract_relevant_snippet(&tail_str, "symbol"),
+        });
+    }
+
+    // 9. Check for Vulkan Pipeline or Shader Compilation Error
+    if tail_str.contains("VK_ERROR_INITIALIZATION_FAILED") || tail_str.contains("Pipeline compilation failed") || tail_str.contains("Shader compilation failed") {
+        return Some(CrashDiagnosis {
+            title: "💥 Vulkan Pipeline / Shader Derleme Hatası".to_string(),
+            description: "Grafik sürücüsü oyunun grafik boru hattını veya gölgelendiricisini derlerken hata verdi.".to_string(),
+            recommendation: "Vulkan grafik sürücülerinizin güncel olduğundan emin olun ve shader önbelleğini sıfırlayıp oyunu tekrar başlatın.".to_string(),
+            log_snippet: extract_relevant_snippet(&tail_str, "Pipeline"),
+        });
+    }
+
+    // 10. Check for Assertion Failure
+    if tail_str.contains("Assertion failed") || tail_str.contains("assertion failed") || tail_str.contains("Unreachable code") {
+        return Some(CrashDiagnosis {
+            title: "💥 Motor Doğrulama Hatası (Assertion Failed)".to_string(),
+            description: "Oyun motoru veya emülasyon katmanı dahili bir doğrulama kontrolü başarısız olduğu için durduruldu.".to_string(),
+            recommendation: "gow3_log.txt dosyasındaki son hata satırını inceleyin. Grafik ayarlarını varsayılana sıfırlamayı veya shader önbelleğini temizlemeyi deneyin.".to_string(),
+            log_snippet: extract_relevant_snippet(&tail_str, "assert"),
+        });
+    }
+
+    // 11. Check for Segmentation Fault (SIGSEGV / Signal 11 / Exit code 139)
+    if tail_str.contains("SIGSEGV") || tail_str.contains("Host fault (signal 11)") || exit_code == Some(139) || exit_code == Some(11) {
+        return Some(CrashDiagnosis {
+            title: "💥 Bellek Erişim Hatası (Segmentation Fault / Signal 11)".to_string(),
+            description: "Oyun motoru geçersiz bir bellek adresine erişmeye çalıştı ve işletim sistemi tarafından durduruldu.".to_string(),
+            recommendation: "Bu hata oyun motorunun belirli bir sahneyi işlerken bellek sınırına ulaşmasından kaynaklanabilir. VRAM GC bütçesini 4096-5120 MB seviyesine ayarlamayı veya grafik profilini 'Dengeli (Native 1080p)' moduna almayı deneyin.".to_string(),
+            log_snippet: tail_lines.into_iter().rev().take(15).collect::<Vec<&str>>().join("\n"),
+        });
+    }
+
+    // 12. Generic Non-Zero Exit Code Fallback
+    if exit_code.is_some() && exit_code != Some(0) {
         let code_str = exit_code.map(|c| c.to_string()).unwrap_or_else(|| "Bilinmeyen".to_string());
         return Some(CrashDiagnosis {
             title: format!("💥 Oyun Beklenmedik Şekilde Kapandı (Çıkış Kodu: {})", code_str),
-            description: "Oyun motoru veya emülasyon katmanı beklenmedik bir bellek hatası (Segmentation Fault / Assertion) ile sonlandı.".to_string(),
-            recommendation: "144 Hz yamasının ekranınızla tam uyumlu olduğundan emin olun veya shader önbelleğini sıfırlayıp tekrar deneyin.".to_string(),
+            description: "Oyun motoru beklenmeyen bir hata ile kapandı veya sistem tarafından sonlandırıldı.".to_string(),
+            recommendation: "Sorunun kesin nedenini belirlemek için gow3_log.txt dosyasının son satırlarını kontrol edin veya grafik ayarlarını varsayılana sıfırlayın.".to_string(),
             log_snippet: tail_lines.into_iter().rev().take(15).collect::<Vec<&str>>().join("\n"),
         });
     }
@@ -188,6 +270,30 @@ fn extract_relevant_snippet(log: &str, keyword: &str) -> String {
     } else {
         snippet.join("\n")
     }
+}
+
+fn extract_missing_library(tail_str: &str) -> Option<String> {
+    for line in tail_str.lines() {
+        if let Some(pos) = line.find("error while loading shared libraries:") {
+            let rest = &line[pos + "error while loading shared libraries:".len()..];
+            if let Some(colon_pos) = rest.find(':') {
+                let lib = rest[..colon_pos].trim();
+                if !lib.is_empty() {
+                    return Some(lib.to_string());
+                }
+            }
+        }
+        if let Some(pos) = line.find("cannot open shared object file") {
+            let before = &line[..pos];
+            if let Some(colon_pos) = before.rfind(':') {
+                let candidate = before[colon_pos + 1..].trim();
+                if !candidate.is_empty() && (candidate.ends_with(".so") || candidate.contains(".so.")) {
+                    return Some(candidate.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -228,6 +334,48 @@ STOP: GPU library assertion failed (see GPU log above)
         let diag = analyze_post_game(&temp_dir, Some(1)).expect("Should diagnose PM4 packet overrun crash");
         assert!(diag.title.contains("GPU Komut Akışı (PM4 / Liverpool)"));
         assert!(diag.recommendation.contains("kapatılmıştır"));
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_diagnose_missing_shared_library() {
+        let temp_dir = std::env::temp_dir().join("gow3_crash_test_shlib");
+        let _ = fs::create_dir_all(&temp_dir);
+        let log_content = r#"
+Patches: CUSA01715; 29 writes from ['Bug Fix - Texture Corruption Fix', 'Frame Rate Patch - 144 FPS']
+/home/screamangel/İndirilenler/GOW3 Emu Linux/gow3-linux/bin/gow3-probe: error while loading shared libraries: libavcodec.so.60: cannot open shared object file: No such file or directory
+"#;
+        fs::write(temp_dir.join("gow3_log.txt"), log_content).unwrap();
+        let diag = analyze_post_game(&temp_dir, Some(127)).expect("Should diagnose missing shared library");
+        assert!(diag.title.contains("libavcodec.so.60"), "Title should contain missing library name");
+        assert!(diag.description.contains("libavcodec.so.60"));
+        assert!(!diag.recommendation.contains("144 Hz"), "Recommendation must NEVER blame 144 Hz for missing libraries");
+        assert!(diag.recommendation.contains("LD_LIBRARY_PATH"));
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_diagnose_permission_denied() {
+        let temp_dir = std::env::temp_dir().join("gow3_crash_test_perm");
+        let _ = fs::create_dir_all(&temp_dir);
+        fs::write(temp_dir.join("gow3_log.txt"), "bin/gow3-probe: Permission denied\n").unwrap();
+        let diag = analyze_post_game(&temp_dir, Some(126)).expect("Should diagnose permission denied");
+        assert!(diag.title.contains("Permission Denied"));
+        assert!(diag.recommendation.contains("chmod +x"));
+        assert!(!diag.recommendation.contains("144 Hz"));
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_diagnose_generic_crash_no_144hz_blame() {
+        let temp_dir = std::env::temp_dir().join("gow3_crash_test_generic");
+        let _ = fs::create_dir_all(&temp_dir);
+        let log_content = "Some random application crash occurred\nLine 2\nLine 3\n";
+        fs::write(temp_dir.join("gow3_log.txt"), log_content).unwrap();
+        let diag = analyze_post_game(&temp_dir, Some(1)).expect("Should diagnose generic crash");
+        assert!(diag.title.contains("Çıkış Kodu: 1"));
+        assert!(!diag.recommendation.contains("144 Hz"), "Generic crash recommendation must not blame 144 Hz");
+        assert!(diag.recommendation.contains("gow3_log.txt"));
         let _ = fs::remove_dir_all(&temp_dir);
     }
 }

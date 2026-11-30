@@ -344,7 +344,32 @@ mod stub {
                 .output();
         }
     }
-    pub fn find_game_hwnd(_pid: u32) -> Option<isize> {
+    pub fn find_game_hwnd(pid: u32) -> Option<isize> {
+        if pid == 0 {
+            return None;
+        }
+        // 1. Check Hyprland
+        if let Ok(output) = std::process::Command::new("hyprctl")
+            .args(["clients", "-j"])
+            .output()
+        {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                let needle = format!("\"pid\": {}", pid);
+                if text.contains(&needle) {
+                    return Some(pid as isize);
+                }
+            }
+        }
+        // 2. Check X11 via xdotool
+        if let Ok(output) = std::process::Command::new("xdotool")
+            .args(["search", "--pid", &pid.to_string()])
+            .output()
+        {
+            if output.status.success() && !output.stdout.is_empty() {
+                return Some(pid as isize);
+            }
+        }
         None
     }
     pub fn play_sound_memory(_bytes: &[u8]) {}

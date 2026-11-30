@@ -351,7 +351,7 @@ impl Default for LauncherConfig {
             patch_delta_time: true,
             patch_readbacks: true,
             async_readbacks: false,
-            launch_while_compiling_shaders: false,
+            launch_while_compiling_shaders: true,
             show_shader_compile_rage_meter: true,
             skip_cinematics: true,
             bonus_play_fix: true,

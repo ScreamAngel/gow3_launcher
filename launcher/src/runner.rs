@@ -1576,23 +1576,32 @@ pub fn launch_gow3(
         }
     }
 
-    // Apply launcher optimization overrides
-    cmd.env("GOW3_PREBUILT", "1");
-    cmd.env("GOW3_FORCE_PATCHES", "1");
-    cmd.env("GOW3_STREAM_MEMORY", "cached");
-    cmd.env("GOW3_FULL_BARRIERS", "1");
+    // Apply launcher optimization overrides (dual GOW3_ and SPARTAN_ prefix for 100% engine compatibility)
+    let mut set_dual_env = |k: &str, v: &str| {
+        cmd.env(format!("GOW3_{}", k), v);
+        cmd.env(format!("SPARTAN_{}", k), v);
+    };
+    let mut remove_dual_env = |k: &str| {
+        cmd.env_remove(format!("GOW3_{}", k));
+        cmd.env_remove(format!("SPARTAN_{}", k));
+    };
+
+    set_dual_env("PREBUILT", "1");
+    set_dual_env("FORCE_PATCHES", "1");
+    set_dual_env("STREAM_MEMORY", "cached");
+    set_dual_env("FULL_BARRIERS", "1");
     // Resolution & Upscaler configuration:
     // When native resolution is selected, GOW3_RENDER_RES and internal dimensions MUST NOT be set
     // in order to avoid an illegal 1:1 upscale pass and device loss ("TAA: remove GOW3_RENDER_RES to use native-resolution TAA").
     if let Some(res_env) = config.get_render_res_env_value() {
         let (internal_w, internal_h) = config.get_resolution_dimensions();
-        cmd.env("GOW3_RENDER_RES", &res_env);
-        cmd.env("GOW3_INTERNAL_WIDTH", internal_w.to_string());
-        cmd.env("GOW3_INTERNAL_HEIGHT", internal_h.to_string());
+        set_dual_env("RENDER_RES", &res_env);
+        set_dual_env("INTERNAL_WIDTH", &internal_w.to_string());
+        set_dual_env("INTERNAL_HEIGHT", &internal_h.to_string());
     } else {
-        cmd.env_remove("GOW3_RENDER_RES");
-        cmd.env_remove("GOW3_INTERNAL_WIDTH");
-        cmd.env_remove("GOW3_INTERNAL_HEIGHT");
+        remove_dual_env("RENDER_RES");
+        remove_dual_env("INTERNAL_WIDTH");
+        remove_dual_env("INTERNAL_HEIGHT");
     }
 
     // Upscaler configuration:
@@ -1600,26 +1609,28 @@ pub fn launch_gow3(
     // Setting "off" or leaving it unset incorrectly enables the temporal upscaler.
     // Upscaler is only active when enabled AND resolution is scaled.
     if config.fsr_enabled && config.render_resolution != "native" {
-        cmd.env("GOW3_UPSCALER", "fsr");
-        cmd.env("GOW3_FSR1", "1");
-        cmd.env("GOW3_RCAS", "1");
-        cmd.env("GOW3_FSR_SHARPNESS", "0.8");
+        set_dual_env("UPSCALER", "fsr");
+        set_dual_env("FSR1", "1");
+        set_dual_env("RCAS", "1");
+        set_dual_env("FSR_SHARPNESS", "0.8");
     } else {
-        cmd.env("GOW3_UPSCALER", "none");
-        cmd.env("GOW3_FSR1", "0");
-        cmd.env("GOW3_RCAS", "0");
-        cmd.env("GOW3_FSR_SHARPNESS", "0.0");
+        set_dual_env("UPSCALER", "none");
+        set_dual_env("FSR1", "0");
+        set_dual_env("RCAS", "0");
+        set_dual_env("FSR_SHARPNESS", "0.0");
     }
-    cmd.env("GOW3_OBJECT_MOTION", if config.disable_motion_blur { "0" } else { "1" });
-    cmd.env("GOW3_READBACKS", if config.patch_readbacks { "1" } else { "0" });
-    cmd.env("GOW3_READBACK_LINEAR", if config.patch_readbacks { "1" } else { "0" });
-    cmd.env("GOW3_FORCE_READBACK", if config.patch_readbacks { "1" } else { "0" });
+    set_dual_env("OBJECT_MOTION", if config.disable_motion_blur { "0" } else { "1" });
+    let rb_val = if config.patch_readbacks { "1" } else { "0" };
+    set_dual_env("READBACKS", rb_val);
+    set_dual_env("READBACK_LINEAR", rb_val);
+    set_dual_env("FORCE_READBACK", rb_val);
 
     // Asynchronous & Stale Readbacks:
     // Decouples CPU from GPU fences. CPU reads use the previous frame's copy and CPU writes proceed
     // without stalling the render thread.
-    cmd.env("GOW3_DEFERRED_READBACK", if config.async_readbacks { "1" } else { "0" });
-    cmd.env("GOW3_STALE_READBACK", if config.async_readbacks { "1" } else { "0" });
+    let ar_val = if config.async_readbacks { "1" } else { "0" };
+    set_dual_env("DEFERRED_READBACK", ar_val);
+    set_dual_env("STALE_READBACK", ar_val);
 
     // CPU Thread Tuning:
     // Scale draw preparation workers and copy threads to CPU topology to prevent thread contention.
@@ -1637,79 +1648,80 @@ pub fn launch_gow3(
     } else {
         (8, 4)
     };
-    cmd.env("GOW3_PREP_WORKERS", prep_workers.to_string());
-    cmd.env("GOW3_COPY_THREADS", copy_threads.to_string());
+    set_dual_env("PREP_WORKERS", &prep_workers.to_string());
+    set_dual_env("COPY_THREADS", &copy_threads.to_string());
 
-    cmd.env("GOW3_INTERP_INT_FIX", "1");
-    cmd.env("GOW3_DIRECT_MEMORY_ACCESS", "1");
-    cmd.env("GOW3_PIPELINE_CACHE", "1");
-    cmd.env("GOW3_PIPELINE_BINARIES", "1");
-    cmd.env("GOW3_PARALLEL_WARMUP", "1");
+    set_dual_env("INTERP_INT_FIX", "1");
+    set_dual_env("DIRECT_MEMORY_ACCESS", "1");
+    set_dual_env("PIPELINE_CACHE", "1");
+    set_dual_env("PIPELINE_BINARIES", "1");
+    set_dual_env("PARALLEL_WARMUP", "1");
     if config.launch_while_compiling_shaders {
         // Fast launch: Start game immediately, warm up shaders in background
-        cmd.env("GOW3_BACKGROUND_WARMUP", "1");
-        cmd.env("GOW3_WAIT_WARMUP", "0");
+        set_dual_env("BACKGROUND_WARMUP", "1");
+        set_dual_env("WAIT_WARMUP", "0");
     } else {
         // Pre-warm all Vulkan pipelines before gameplay starts to completely eliminate shader stutter
-        cmd.env("GOW3_BACKGROUND_WARMUP", "0");
-        cmd.env("GOW3_WAIT_WARMUP", "1");
+        set_dual_env("BACKGROUND_WARMUP", "0");
+        set_dual_env("WAIT_WARMUP", "1");
     }
 
     // Clear experimental variables that cause shader corruption or texture explosions
-    cmd.env_remove("GOW3_STAGING_KEEP_MB");
-    cmd.env_remove("GOW3_COPY_MERGE_KB");
-    cmd.env_remove("GOW3_HOT_PAGES");
-    cmd.env_remove("GOW3_TEXTURE_HELPER");
-    cmd.env_remove("GOW3_DRAW_PIPE");
+    remove_dual_env("STAGING_KEEP_MB");
+    remove_dual_env("COPY_MERGE_KB");
+    remove_dual_env("HOT_PAGES");
+    remove_dual_env("TEXTURE_HELPER");
+    remove_dual_env("DRAW_PIPE");
     cmd.env_remove("__GL_YIELD");
 
     // Vulkan Recording Synchronization:
     // Asynchronous recording worker thread matches v1.8.2. Ensures smooth command buffer dispatch
     // without stalling the main thread, eliminating video intro flickers and save-load deadlocks.
-    cmd.env("GOW3_VK_RECORD_THREAD", "1");
+    set_dual_env("VK_RECORD_THREAD", "1");
 
     // Presentation Thread: Dedicated Vulkan present thread ensures smooth swapchain pacing, eliminates video intro flashing,
     // and prevents save-load window freezing.
-    cmd.env("GOW3_PRESENT_THREAD", "1");
-    cmd.env("GOW3_ASYNC_FENCES", "1");
-    cmd.env("GOW3_ASYNC_SHADERS", "1");
+    set_dual_env("PRESENT_THREAD", "1");
+    set_dual_env("ASYNC_FENCES", "1");
+    set_dual_env("ASYNC_SHADERS", "1");
 
     let target_fps_str = if config.target_fps > 0 {
         config.target_fps.to_string()
     } else {
         "0".to_string()
     };
-    cmd.env("GOW3_FPS_LIMIT", &target_fps_str);
-    cmd.env("GOW3_ENGINE_FPS", if config.target_fps > 0 { &target_fps_str } else { "60" });
-    cmd.env("GOW3_DEFAULT_ENGINE_FPS", if config.target_fps > 0 { &target_fps_str } else { "60" });
-    cmd.env("GOW3_VBLANK_HZ", if config.target_fps > 0 { &target_fps_str } else { "60" });
-    cmd.env("GOW3_VSYNC", if config.vsync { "1" } else { "0" });
+    set_dual_env("FPS_LIMIT", &target_fps_str);
+    let eng_fps = if config.target_fps > 0 { &target_fps_str } else { "60" };
+    set_dual_env("ENGINE_FPS", eng_fps);
+    set_dual_env("DEFAULT_ENGINE_FPS", eng_fps);
+    set_dual_env("VBLANK_HZ", eng_fps);
+    set_dual_env("VSYNC", if config.vsync { "1" } else { "0" });
 
     let effective_budget = config.get_effective_vram_budget();
-    cmd.env("GOW3_GC_BUDGET_MB", effective_budget.to_string());
-    cmd.env("GOW3_DMEM_POOL_MB", config.dmem_mb.to_string());
-    cmd.env("GOW3_DMEM_MB", config.dmem_mb.to_string());
-    cmd.env("GOW3_PATCHES", &patches_str);
-    cmd.env("GOW3_PATCHES_ONLY", "1");
-    cmd.env("GOW3_CONFIG", &config_ini);
-    cmd.env("GOW3_GAME_DIR", game_dir);
+    set_dual_env("GC_BUDGET_MB", &effective_budget.to_string());
+    set_dual_env("DMEM_POOL_MB", &config.dmem_mb.to_string());
+    set_dual_env("DMEM_MB", &config.dmem_mb.to_string());
+    set_dual_env("PATCHES", &patches_str);
+    set_dual_env("PATCHES_ONLY", "1");
+    set_dual_env("CONFIG", &config_ini);
+    set_dual_env("GAME_DIR", game_dir);
     if mods_applied {
-        cmd.env("GOW3_MODS_DIR", &effective_app0);
+        set_dual_env("MODS_DIR", &effective_app0);
     } else {
-        cmd.env_remove("GOW3_MODS_DIR");
+        remove_dual_env("MODS_DIR");
     }
-    cmd.env("GOW3_MOD_TRACE", "1");
+    set_dual_env("MOD_TRACE", "1");
 
     // Native SDL3 window & taskbar icon for gow3-probe
     let icon_bmp = base_dir.join("gow3.bmp");
     let icon_png = base_dir.join("gow3.png");
     if icon_bmp.is_file() {
-        cmd.env("GOW3_WINDOW_ICON", &icon_bmp);
+        set_dual_env("WINDOW_ICON", icon_bmp.to_string_lossy().as_ref());
     } else if icon_png.is_file() {
-        cmd.env("GOW3_WINDOW_ICON", &icon_png);
+        set_dual_env("WINDOW_ICON", icon_png.to_string_lossy().as_ref());
     }
-    cmd.env(
-        "GOW3_FULLSCREEN",
+    set_dual_env(
+        "FULLSCREEN",
         if config.display_mode != crate::config::DisplayMode::Windowed {
             "1"
         } else {
@@ -1720,9 +1732,9 @@ pub fn launch_gow3(
     // Apply Controller and Keyboard mapping overrides
     let key_map = config.build_gow3_key_map();
     let pad_map = config.build_gow3_pad_map();
-    cmd.env("GOW3_KEY_MAP", &key_map);
-    cmd.env("GOW3_PAD_MAP", pad_map);
-    cmd.env("GOW3_HIDE_CURSOR", if config.hide_mouse_cursor { "1" } else { "0" });
+    set_dual_env("KEY_MAP", &key_map);
+    set_dual_env("PAD_MAP", &pad_map);
+    set_dual_env("HIDE_CURSOR", if config.hide_mouse_cursor { "1" } else { "0" });
 
     // Always preload custom input bridge on Linux (handles transparent mouse hiding & suppresses engine plain loading bar)
     #[cfg(not(target_os = "windows"))]

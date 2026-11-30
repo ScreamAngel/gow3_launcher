@@ -1823,7 +1823,12 @@ impl LauncherApp {
                                         || line.contains("WAD Shell")
                                         || line.contains("WAD R_UI")
                                         || line.contains("IT_SET_PREDICATION")
-                                        || line.contains("ProcessGraphics"))
+                                        || line.contains("ProcessGraphics")
+                                        || line.contains("Entering original x86-64 code")
+                                        || line.contains("UserService initialized")
+                                        || line.contains("PlayGo initialized")
+                                        || line.contains("Vulkan presenter ready")
+                                        || line.contains("Overlay: menu ready"))
                                 {
                                     let _ = progress_tx.send(ShaderProgressMsg {
                                         current: detected_total,
@@ -4467,14 +4472,14 @@ impl eframe::App for LauncherApp {
             let pid = self.running_pid.load(Ordering::SeqCst);
 
             // Auto-detect game window on Windows / Linux if rendered
-            if !game_ready_now && pid > 0 && elapsed > 2.0 {
+            if !game_ready_now && pid > 0 && elapsed > 0.5 {
                 if crate::win_input::find_game_hwnd(pid).is_some() {
                     game_ready_now = true;
                 }
             }
 
             // Auto-complete triggers if game engine is up and running or after warmup phase
-            if (pid > 0 && elapsed > 5.5) || elapsed > 8.5 {
+            if (pid > 0 && elapsed > 4.0) || elapsed > 6.0 {
                 sl.is_complete = true;
                 sl.target_progress = 1.0;
             }
@@ -4526,12 +4531,12 @@ impl eframe::App for LauncherApp {
                 crate::win_input::bring_game_window_to_front(pid);
             }
 
-            // Oyun açıldıktan 10 saniye sonra (veya algılanamazsa güvenlik zaman aşımı 25 saniye sonra)
-            // shader ekranı arka planda kapanıp standart launcher arayüzüne döner (görev çubuğuna küçülmez!)
+            // Oyun açıldıktan 0.8 saniye sonra (veya algılanamazsa güvenlik zaman aşımı 6 saniye sonra)
+            // shader ekranı arka planda kapanıp standart launcher arayüzüne döner
             let should_close = if let Some(ready_at) = sl.game_ready_at {
-                ready_at.elapsed().as_secs_f32() >= 10.0
+                ready_at.elapsed().as_secs_f32() >= 0.8
             } else {
-                elapsed >= 25.0
+                elapsed >= 6.0
             };
 
             if should_close {
@@ -4543,6 +4548,7 @@ impl eframe::App for LauncherApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1024.0, 576.0)));
                 }
                 self.shader_loading = None;
+                crate::win_input::bring_game_window_to_front(pid);
             } else if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 // Güvenlik: Kullanıcı ESC tuşuna basarak ekranı erken kapatabilir
                 ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));

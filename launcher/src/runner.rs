@@ -1577,13 +1577,15 @@ pub fn launch_gow3(
     }
 
     // Apply launcher optimization overrides (dual GOW3_ and SPARTAN_ prefix for 100% engine compatibility)
+    let mut dual_env: Vec<(String, String)> = Vec::new();
+    let mut dual_remove: Vec<String> = Vec::new();
     let mut set_dual_env = |k: &str, v: &str| {
-        cmd.env(format!("GOW3_{}", k), v);
-        cmd.env(format!("SPARTAN_{}", k), v);
+        dual_env.push((format!("GOW3_{}", k), v.to_string()));
+        dual_env.push((format!("SPARTAN_{}", k), v.to_string()));
     };
     let mut remove_dual_env = |k: &str| {
-        cmd.env_remove(format!("GOW3_{}", k));
-        cmd.env_remove(format!("SPARTAN_{}", k));
+        dual_remove.push(format!("GOW3_{}", k));
+        dual_remove.push(format!("SPARTAN_{}", k));
     };
 
     set_dual_env("PREBUILT", "1");
@@ -1703,10 +1705,10 @@ pub fn launch_gow3(
     set_dual_env("DMEM_MB", &config.dmem_mb.to_string());
     set_dual_env("PATCHES", &patches_str);
     set_dual_env("PATCHES_ONLY", "1");
-    set_dual_env("CONFIG", &config_ini);
-    set_dual_env("GAME_DIR", game_dir);
+    set_dual_env("CONFIG", config_ini.to_string_lossy().as_ref());
+    set_dual_env("GAME_DIR", game_dir.to_string_lossy().as_ref());
     if mods_applied {
-        set_dual_env("MODS_DIR", &effective_app0);
+        set_dual_env("MODS_DIR", effective_app0.to_string_lossy().as_ref());
     } else {
         remove_dual_env("MODS_DIR");
     }
@@ -1735,6 +1737,13 @@ pub fn launch_gow3(
     set_dual_env("KEY_MAP", &key_map);
     set_dual_env("PAD_MAP", &pad_map);
     set_dual_env("HIDE_CURSOR", if config.hide_mouse_cursor { "1" } else { "0" });
+
+    for (k, v) in dual_env {
+        cmd.env(k, v);
+    }
+    for k in dual_remove {
+        cmd.env_remove(k);
+    }
 
     // Always preload custom input bridge on Linux (handles transparent mouse hiding & suppresses engine plain loading bar)
     #[cfg(not(target_os = "windows"))]

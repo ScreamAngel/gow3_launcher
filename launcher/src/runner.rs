@@ -678,7 +678,7 @@ pub fn download_windows_engine(base_dir: &Path, is_alternative: bool) -> Result<
             return Ok("Windows oyun motoru başarıyla kuruldu!".to_string());
         }
 
-        let msg = "Windows oyun motoru ('bin/gow3-probe.exe') arşivden çıkarılamadı veya dosya bulunamadı.".to_string();
+        let msg = "Windows oyun motoru ('bin/spartanport-probe.exe' / 'bin/gow3-probe.exe') arşivden çıkarılamadı veya dosya bulunamadı.".to_string();
         crate::log_error!("{}", msg);
         Err(msg)
     }
@@ -949,12 +949,12 @@ pub fn ensure_game_engine(base_dir: &Path) -> Result<PathBuf, String> {
 
     #[cfg(target_os = "windows")]
     {
-        Err("Windows için oyun motoru ('bin/gow3-probe.exe') bulunamadı! Lütfen arayüzdeki '📥 Motoru İndir' butonuna basarak indirin.".to_string())
+        Err("Windows için oyun motoru ('bin/spartanport-probe.exe' / 'bin/gow3-probe.exe') bulunamadı! Lütfen arayüzdeki '📥 Motoru İndir' butonuna basarak indirin.".to_string())
     }
 
     #[cfg(not(target_os = "windows"))]
     {
-        Err("Linux için oyun motoru ('bin/gow3-probe') bulunamadı! Lütfen arayüzdeki '📥 Motoru İndir' butonuna basarak indirin.".to_string())
+        Err("Linux için oyun motoru ('bin/spartanport-probe' / 'bin/gow3-probe') bulunamadı! Lütfen arayüzdeki '📥 Motoru İndir' butonuna basarak indirin.".to_string())
     }
 }
 

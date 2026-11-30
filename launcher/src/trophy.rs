@@ -740,7 +740,13 @@ pub fn send_desktop_notification(
         } else if grade_icon.is_file() {
             grade_icon
         } else {
-            _base_dir.join(format!("user/custom_trophy/{}", grade_filename))
+            let tmp_icon_dir = std::env::temp_dir().join("gow3_trophy_icons");
+            let _ = fs::create_dir_all(&tmp_icon_dir);
+            let tmp_icon = tmp_icon_dir.join(format!("TROP{:03}.PNG", _trophy_id));
+            if !tmp_icon.is_file() {
+                let _ = fs::write(&tmp_icon, def.icon_bytes);
+            }
+            tmp_icon
         };
 
         let icon_str = icon_path.to_string_lossy().to_string();

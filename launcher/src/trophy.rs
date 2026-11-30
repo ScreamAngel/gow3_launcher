@@ -776,14 +776,17 @@ pub fn send_desktop_notification(
         let escaped_body = format!("{}\n{}", title, desc).replace('\'', "''");
         std::thread::spawn(move || {
             let script = format!(
-                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
-                 $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
-                 $textNodes = $template.GetElementsByTagName('text'); \
-                 $textNodes.Item(0).AppendChild($template.CreateTextNode('{}')) > $null; \
-                 $textNodes.Item(1).AppendChild($template.CreateTextNode('{}')) > $null; \
-                 $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('God of War III'); \
-                 $notification = [Windows.UI.Notifications.ToastNotification]::new($template); \
-                 $notifier.Show($notification);",
+                "try {{ \
+                     [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
+                     $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
+                     $textNodes = $template.GetElementsByTagName('text'); \
+                     $textNodes.Item(0).AppendChild($template.CreateTextNode('{}')) > $null; \
+                     $textNodes.Item(1).AppendChild($template.CreateTextNode('{}')) > $null; \
+                     $appId = '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'; \
+                     $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId); \
+                     $notification = [Windows.UI.Notifications.ToastNotification]::new($template); \
+                     $notifier.Show($notification); \
+                 }} catch {{}}",
                 escaped_header, escaped_body
             );
             let _ = std::process::Command::new("powershell")
@@ -1063,7 +1066,15 @@ fn parse_log_for_trophies(
 ) {
     for line in text.lines() {
         let line_lower = line.to_lowercase();
+        // Line must mention trophy and an unlock indicator
         if !line_lower.contains("trophy") {
+            continue;
+        }
+        if !line_lower.contains("unlocked") && !line_lower.contains("unlocktrophy") {
+            continue;
+        }
+        // Discard patch loading and thread creation lines to avoid false triggers
+        if line_lower.contains("patch") || line_lower.contains("created") {
             continue;
         }
 
@@ -1087,21 +1098,39 @@ fn parse_log_for_trophies(
 
         for i in 0..words.len() {
             let w = words[i];
-            if w == "trophy" || w == "unlocked" || w == "id" {
-                if i + 1 < words.len() {
-                    if let Ok(id) = words[i + 1].parse::<u32>() {
-                        if id <= 34 {
-                            found_id = Some(id);
-                            break;
-                        }
+            // Pattern 1: "trophy" <id> "unlocked" (e.g. "Runtime: trophy 1 unlocked")
+            if w == "trophy" && i + 2 < words.len() && words[i + 2] == "unlocked" {
+                if let Ok(id) = words[i + 1].parse::<u32>() {
+                    if id <= 34 {
+                        found_id = Some(id);
+                        break;
                     }
                 }
-                if i + 2 < words.len() && (words[i + 1] == "unlocked" || words[i + 1] == "id") {
-                    if let Ok(id) = words[i + 2].parse::<u32>() {
-                        if id <= 34 {
-                            found_id = Some(id);
-                            break;
-                        }
+            }
+            // Pattern 2: "trophy" "unlocked" <id> (e.g. "Trophy unlocked: 12")
+            if w == "trophy" && i + 2 < words.len() && words[i + 1] == "unlocked" {
+                if let Ok(id) = words[i + 2].parse::<u32>() {
+                    if id <= 34 {
+                        found_id = Some(id);
+                        break;
+                    }
+                }
+            }
+            // Pattern 3: "unlocked" "trophy" <id> (e.g. "Unlocked trophy 12")
+            if w == "unlocked" && i + 2 < words.len() && words[i + 1] == "trophy" {
+                if let Ok(id) = words[i + 2].parse::<u32>() {
+                    if id <= 34 {
+                        found_id = Some(id);
+                        break;
+                    }
+                }
+            }
+            // Pattern 4: "scenptrophyunlocktrophy" with id nearby (e.g. "sceNpTrophyUnlockTrophy called for id 7")
+            if line_lower.contains("scenptrophyunlocktrophy") && (w == "id" || w == "scenptrophyunlocktrophy") && i + 1 < words.len() {
+                if let Ok(id) = words[i + 1].parse::<u32>() {
+                    if id <= 34 {
+                        found_id = Some(id);
+                        break;
                     }
                 }
             }
@@ -1750,6 +1779,30 @@ Trophy unlocked: 12
         assert!(m.db.is_unlocked(7));
         assert!(m.db.is_unlocked(12));
         assert!(!m.db.is_unlocked(2));
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_no_false_positive_vur_kac_unlock() {
+        let tmp_dir = std::env::temp_dir().join(format!("gow3_log_false_pos_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp_dir);
+
+        let mgr = Arc::new(Mutex::new(TrophyManager::new(&tmp_dir)));
+
+        // Real engine lines that previously falsely triggered trophy 11 ("Vur Kaç")
+        let log_sample = r#"
+Patches: CUSA01715; 20 writes from ['Bug Fix - Texture Corruption Fix', 'Bug Fix - Startup Black Screen', 'Bug Fix - Intro Crash Fix', 'Bug Fix - Trophy Unlock Fix', 'Bug Fix - Bonus Play QTE and Enemy Spawning Fix', 'Skip Any Video With X Button', 'Frame Rate Patch - 144 FPS']
+Runtime: guest thread 'TrophyUtil::TrophyUnlock' created (stack=1048576, prio=700)
+Patches: external God_of_War_III_Remastered.xml/Bug Fix - Trophy Unlock Fix (1 writes)
+Runtime: [Trophy] Context initialized with id 11
+"#;
+
+        parse_log_for_trophies(log_sample, &mgr, "tr");
+
+        let m = mgr.lock().unwrap();
+        assert!(!m.db.is_unlocked(11), "Trophy 11 (Vur Kaç) must NOT unlock from patch or context logs!");
+        assert_eq!(m.db.unlocked_count(), 0, "No trophies should be unlocked from startup logs");
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

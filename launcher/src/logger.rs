@@ -43,7 +43,8 @@ pub fn init_logger(base_dir: &Path) {
     write_log(
         "INFO",
         &format!(
-            "God of War III Launcher Log started (v2.0) | OS: {} | Arch: {}",
+            "God of War III Launcher Log started (v{}) | OS: {} | Arch: {}",
+            env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH
         ),

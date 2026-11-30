@@ -254,8 +254,11 @@ pub fn ensure_python(base_dir: &Path) -> Result<String, String> {
 pub fn find_game_engine(base_dir: &Path) -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     let probe_candidates = [
+        base_dir.join("bin/spartanport-probe.exe"),
         base_dir.join("bin/gow3-probe.exe"),
+        base_dir.join("out/spartanport-probe.exe"),
         base_dir.join("out/gow3-probe.exe"),
+        base_dir.join("spartanport-probe.exe"),
         base_dir.join("gow3-probe.exe"),
         base_dir.join("bin/gow3.exe"),
         base_dir.join("gow3.exe"),
@@ -264,8 +267,11 @@ pub fn find_game_engine(base_dir: &Path) -> Option<PathBuf> {
 
     #[cfg(not(target_os = "windows"))]
     let probe_candidates = [
+        base_dir.join("bin/spartanport-probe"),
         base_dir.join("bin/gow3-probe"),
+        base_dir.join("out/spartanport-probe"),
         base_dir.join("out/gow3-probe"),
+        base_dir.join("spartanport-probe"),
         base_dir.join("gow3-probe"),
     ];
 
@@ -559,13 +565,13 @@ pub fn download_windows_engine(base_dir: &Path, is_alternative: bool) -> Result<
         crate::log_info!("Starting Windows engine download to {} (Alternative mode: {})...", dest_bin.display(), is_alternative);
         let urls = if is_alternative {
             [
-                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v2.4.1/gow3-windows.zip",
-                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v2.4.1/gow3-windows.zip",
+                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v3.2.1/spartanport-windows.zip",
+                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v3.2.1/spartanport-windows.zip",
             ]
         } else {
             [
-                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v2.4.1/gow3-windows.zip",
-                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v2.4.1/gow3-windows.zip",
+                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v3.2.1/spartanport-windows.zip",
+                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v3.2.1/spartanport-windows.zip",
             ]
         };
 
@@ -582,7 +588,7 @@ pub fn download_windows_engine(base_dir: &Path, is_alternative: bool) -> Result<
             $tempDir = Join-Path $env:TEMP 'gow3_win_extracted';
             if (Test-Path $tempDir) {{ Remove-Item $tempDir -Recurse -Force }};
             if (Test-Path $zip) {{ Remove-Item $zip -Force }};
-            Write-Host 'Downloading Windows engine package (~74MB)...';
+            Write-Host 'Downloading Windows engine package (~144MB)...';
             $wc = New-Object System.Net.WebClient;
             $wc.Headers.Add('User-Agent', 'gow3-launcher');
             try {{
@@ -604,14 +610,22 @@ pub fn download_windows_engine(base_dir: &Path, is_alternative: bool) -> Result<
                 exit 3;
             }}
 
-            $probe = Get-ChildItem -Path $tempDir -Recurse -Filter "gow3-probe.exe" | Select-Object -First 1;
+            $probe = Get-ChildItem -Path $tempDir -Recurse -Filter "spartanport-probe.exe" | Select-Object -First 1;
+            if (!$probe) {{
+                $probe = Get-ChildItem -Path $tempDir -Recurse -Filter "gow3-probe.exe" | Select-Object -First 1;
+            }}
             if ($probe) {{
                 $sourceBin = $probe.DirectoryName;
                 $destBin = '{dest_bin}';
                 if (!(Test-Path $destBin)) {{ New-Item -ItemType Directory -Path $destBin -Force | Out-Null }};
                 Copy-Item "$sourceBin\*" -Destination $destBin -Recurse -Force;
+                # Ensure gow3-probe.exe alias exists
+                $targetProbe = Join-Path $destBin 'gow3-probe.exe';
+                if (!(Test-Path $targetProbe) -and (Test-Path (Join-Path $destBin 'spartanport-probe.exe'))) {{
+                    Copy-Item (Join-Path $destBin 'spartanport-probe.exe') -Destination $targetProbe -Force;
+                }}
             }} else {{
-                Write-Error "gow3-probe.exe extracted archive icinde bulunamadi!";
+                Write-Error "Oyun motoru binary dosyası extracted archive icinde bulunamadi!";
                 exit 4;
             }}
 
@@ -686,13 +700,13 @@ pub fn download_linux_engine(base_dir: &Path, is_alternative: bool) -> Result<St
         crate::log_info!("Starting Linux game engine download (Alternative mode: {})...", is_alternative);
         let urls = if is_alternative {
             [
-                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v2.4.1/gow3-x86_64.AppImage",
-                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v2.4.1/gow3-x86_64.AppImage",
+                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v3.2.1/spartanport-x86_64.AppImage",
+                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v3.2.1/spartanport-x86_64.AppImage",
             ]
         } else {
             [
-                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v2.4.1/gow3-x86_64.AppImage",
-                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v2.4.1/gow3-x86_64.AppImage",
+                "https://github.com/FelipePrado0/gow3_pc/releases/download/windows-v3.2.1/spartanport-x86_64.AppImage",
+                "https://github.com/FelipePrado0/SpartanPort/releases/download/windows-v3.2.1/spartanport-x86_64.AppImage",
             ]
         };
 
@@ -786,13 +800,9 @@ pub fn download_linux_engine(base_dir: &Path, is_alternative: bool) -> Result<St
             Ok(output) if output.status.success() => {
                 let squash_root = temp_dir.join("squashfs-root");
 
-                // Locate directory containing gow3-probe
-                // Priority order:
-                // 1. usr/share/gow3/bin (official FelipePrado0 / SpartanPort AppImage layout)
-                // 2. bin
-                // 3. usr/bin
-                // 4. Recursive search inside squashfs-root
+                // Locate directory containing spartanport-probe or gow3-probe
                 let candidates = [
+                    squash_root.join("usr/share/spartanport/bin"),
                     squash_root.join("usr/share/gow3/bin"),
                     squash_root.join("bin"),
                     squash_root.join("usr/bin"),
@@ -800,25 +810,39 @@ pub fn download_linux_engine(base_dir: &Path, is_alternative: bool) -> Result<St
 
                 let probe_dir = candidates
                     .into_iter()
-                    .find(|dir| dir.join("gow3-probe").is_file())
+                    .find(|dir| dir.join("spartanport-probe").is_file() || dir.join("gow3-probe").is_file())
                     .or_else(|| {
-                        find_file_recursive(&squash_root, "gow3-probe")
+                        find_file_recursive(&squash_root, "spartanport-probe")
+                            .or_else(|| find_file_recursive(&squash_root, "gow3-probe"))
                             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
                     });
 
                 if let Some(source_bin) = probe_dir {
-                    crate::log_info!("Found gow3-probe directory at: {}", source_bin.display());
+                    crate::log_info!("Found probe directory at: {}", source_bin.display());
 
-                    // 1. Copy probe binary and all sibling assets (including gpu/ directory) into dest_bin
+                    // 1. Copy probe binary and all sibling assets into dest_bin
                     let _ = Command::new("cp")
                         .args(["-r", &format!("{}/.", source_bin.to_string_lossy()), &dest_bin.to_string_lossy()])
                         .status();
-                    let _ = Command::new("chmod")
-                        .args(["+x", &dest_bin.join("gow3-probe").to_string_lossy()])
-                        .status();
-                    if dest_bin.join("gow3-gpu-capabilities").is_file() {
+                    if dest_bin.join("spartanport-probe").is_file() {
                         let _ = Command::new("chmod")
-                            .args(["+x", &dest_bin.join("gow3-gpu-capabilities").to_string_lossy()])
+                            .args(["+x", &dest_bin.join("spartanport-probe").to_string_lossy()])
+                            .status();
+                        let _ = Command::new("cp")
+                            .args(["-f", &dest_bin.join("spartanport-probe").to_string_lossy(), &dest_bin.join("gow3-probe").to_string_lossy()])
+                            .status();
+                    }
+                    if dest_bin.join("gow3-probe").is_file() {
+                        let _ = Command::new("chmod")
+                            .args(["+x", &dest_bin.join("gow3-probe").to_string_lossy()])
+                            .status();
+                    }
+                    if dest_bin.join("spartanport-gpu-capabilities").is_file() {
+                        let _ = Command::new("chmod")
+                            .args(["+x", &dest_bin.join("spartanport-gpu-capabilities").to_string_lossy()])
+                            .status();
+                        let _ = Command::new("cp")
+                            .args(["-f", &dest_bin.join("spartanport-gpu-capabilities").to_string_lossy(), &dest_bin.join("gow3-gpu-capabilities").to_string_lossy()])
                             .status();
                     }
 
@@ -835,7 +859,25 @@ pub fn download_linux_engine(base_dir: &Path, is_alternative: bool) -> Result<St
                         }
                     }
 
-                    // 3. Copy scripts and patches if available in squashfs-root
+                    // 3. Copy shaders and fsr4_shaders if available
+                    let shaders_src = squash_root.join("usr/share/spartanport/bin/shaders");
+                    if shaders_src.is_dir() {
+                        let dest_shaders = dest_bin.join("shaders");
+                        let _ = fs::create_dir_all(&dest_shaders);
+                        let _ = Command::new("cp")
+                            .args(["-r", &format!("{}/.", shaders_src.to_string_lossy()), &dest_shaders.to_string_lossy()])
+                            .status();
+                    }
+                    let fsr_src = squash_root.join("usr/share/spartanport/fsr4_shaders");
+                    if fsr_src.is_dir() {
+                        let dest_fsr = base_dir.join("fsr4_shaders");
+                        let _ = fs::create_dir_all(&dest_fsr);
+                        let _ = Command::new("cp")
+                            .args(["-r", &format!("{}/.", fsr_src.to_string_lossy()), &dest_fsr.to_string_lossy()])
+                            .status();
+                    }
+
+                    // 4. Copy scripts and patches if available in squashfs-root
                     let scripts_src = squash_root.join("scripts");
                     if scripts_src.is_dir() && !base_dir.join("scripts").is_dir() {
                         let _ = Command::new("cp")
@@ -851,7 +893,7 @@ pub fn download_linux_engine(base_dir: &Path, is_alternative: bool) -> Result<St
 
                     extract_success = true;
                 } else {
-                    extract_err = "AppImage çıkarıldı ancak paket içinde 'gow3-probe' binary dosyası bulunamadı.".to_string();
+                    extract_err = "AppImage çıkarıldı ancak paket içinde oyun motoru binary dosyası bulunamadı.".to_string();
                     crate::log_error!("{}", extract_err);
                 }
             }
@@ -930,6 +972,10 @@ pub fn kill_game_processes(pid: u32) {
                 .output();
         }
         let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/IM", "spartanport-probe.exe"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let _ = Command::new("taskkill")
             .args(["/F", "/T", "/IM", "gow3-probe.exe"])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
@@ -951,6 +997,9 @@ pub fn kill_game_processes(pid: u32) {
                 .output();
         }
         let _ = Command::new("pkill")
+            .args(["-9", "-f", "spartanport-probe"])
+            .output();
+        let _ = Command::new("pkill")
             .args(["-9", "-x", "gow3-probe"])
             .output();
         let _ = Command::new("pkill")
@@ -958,6 +1007,9 @@ pub fn kill_game_processes(pid: u32) {
             .output();
         let _ = Command::new("pkill")
             .args(["-9", "-f", "gow3-probe.exe"])
+            .output();
+        let _ = Command::new("pkill")
+            .args(["-9", "-f", "spartanport-probe.exe"])
             .output();
     }
 }
@@ -1709,6 +1761,20 @@ pub fn launch_gow3(
             }
         } else {
             cmd.env("PATH", &bin_dir);
+        }
+    }
+
+    // Configure Linux dynamic library search paths for probe engine (bin/lib and bin/gpu)
+    #[cfg(not(target_os = "windows"))]
+    {
+        let lib_dir = base_dir.join("bin/lib");
+        let gpu_dir = base_dir.join("bin/gpu");
+        let mut ld_paths = vec![lib_dir, gpu_dir, bin_dir.clone()];
+        if let Some(existing_ld) = std::env::var_os("LD_LIBRARY_PATH") {
+            ld_paths.extend(std::env::split_paths(&existing_ld));
+        }
+        if let Ok(new_ld) = std::env::join_paths(ld_paths) {
+            cmd.env("LD_LIBRARY_PATH", new_ld);
         }
     }
 

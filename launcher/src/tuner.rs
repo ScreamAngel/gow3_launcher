@@ -653,14 +653,20 @@ fn patch_engine_analog_scancodes(base_dir: &Path, config: &LauncherConfig) -> Re
     //   +48: 0f b6 55 [RX+]   +52: 0f b6 45 [RX-]
     //   +72: 0f b6 55 [RY+]   +76: 0f b6 45 [RY-]
     let mut probe_candidates: Vec<PathBuf> = vec![
+        base_dir.join("bin/spartanport-probe"),
         base_dir.join("bin/gow3-probe"),
+        base_dir.join("out/spartanport-probe"),
         base_dir.join("out/gow3-probe"),
+        base_dir.join("spartanport-probe"),
         base_dir.join("gow3-probe"),
     ];
     if !config.game_dir.is_empty() {
         let gd = Path::new(&config.game_dir);
+        probe_candidates.push(gd.join("bin/spartanport-probe"));
         probe_candidates.push(gd.join("bin/gow3-probe"));
+        probe_candidates.push(gd.join("out/spartanport-probe"));
         probe_candidates.push(gd.join("out/gow3-probe"));
+        probe_candidates.push(gd.join("spartanport-probe"));
         probe_candidates.push(gd.join("gow3-probe"));
     }
     for probe_path in &probe_candidates {
@@ -683,8 +689,11 @@ fn patch_engine_analog_scancodes(base_dir: &Path, config: &LauncherConfig) -> Re
     //   +72: 0f b6 4f [RX+]   +76: 0f b6 47 [RX-]
     //   +108:0f b6 4f [RY+]  +112: 0f b6 47 [RY-]
     let mut probe_exe_candidates: Vec<PathBuf> = vec![
+        base_dir.join("bin/spartanport-probe.exe"),
         base_dir.join("bin/gow3-probe.exe"),
+        base_dir.join("out/spartanport-probe.exe"),
         base_dir.join("out/gow3-probe.exe"),
+        base_dir.join("spartanport-probe.exe"),
         base_dir.join("gow3-probe.exe"),
         base_dir.join("bin/gow3.exe"),
         base_dir.join("gow3.exe"),
@@ -692,7 +701,9 @@ fn patch_engine_analog_scancodes(base_dir: &Path, config: &LauncherConfig) -> Re
     ];
     if !config.game_dir.is_empty() {
         let gd = Path::new(&config.game_dir);
+        probe_exe_candidates.push(gd.join("bin/spartanport-probe.exe"));
         probe_exe_candidates.push(gd.join("bin/gow3-probe.exe"));
+        probe_exe_candidates.push(gd.join("out/spartanport-probe.exe"));
         probe_exe_candidates.push(gd.join("out/gow3-probe.exe"));
         probe_exe_candidates.push(gd.join("gow3-probe.exe"));
         probe_exe_candidates.push(gd.join("bin/gow3.exe"));

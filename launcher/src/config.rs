@@ -236,7 +236,7 @@ pub struct LauncherConfig {
     pub patch_delta_time: bool,
     #[serde(default = "default_true")]
     pub patch_readbacks: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub async_readbacks: bool,
     #[serde(default)]
     pub launch_while_compiling_shaders: bool,
@@ -334,7 +334,7 @@ fn default_last_commit() -> String {
     "c5638d9956002b8a9f09a240028f6793ddf7b2f8".to_string()
 }
 fn default_launcher_version() -> String {
-    "v2.2".to_string()
+    "v2.2.1".to_string()
 }
 fn default_render_resolution() -> String {
     "native".to_string()
@@ -350,7 +350,7 @@ impl Default for LauncherConfig {
             target_fps: default_target_fps(),
             patch_delta_time: true,
             patch_readbacks: true,
-            async_readbacks: true,
+            async_readbacks: false,
             launch_while_compiling_shaders: false,
             show_shader_compile_rage_meter: true,
             skip_cinematics: true,
@@ -539,10 +539,10 @@ impl LauncherConfig {
             if let Ok(content) = fs::read_to_string(&path) {
                 if let Ok(mut cfg) = serde_json::from_str::<LauncherConfig>(&content) {
                     let mut changed = false;
-                    // Migrate from older versions: ensure v2.0 version string and enable recommended async_readbacks
-                    if cfg.launcher_version != "v2.0" {
-                        cfg.launcher_version = "v2.0".to_string();
-                        cfg.async_readbacks = true;
+                    // Version migration must preserve the user's graphics choices. Older GPU
+                    // libraries can corrupt streamed textures with deferred/stale readbacks.
+                    if cfg.launcher_version != default_launcher_version() {
+                        cfg.launcher_version = default_launcher_version();
                         changed = true;
                     }
                     // If the user's config still has old default bindings,
@@ -804,10 +804,39 @@ mod tests {
     }
 
     #[test]
-    fn test_launcher_version_is_v22() {
-        assert_eq!(default_launcher_version(), "v2.2");
+    fn version_migration_preserves_readback_choice_across_restarts() {
+        let temp = std::env::temp_dir().join(format!("gow3-config-migration-{}", std::process::id()));
+        fs::create_dir_all(&temp).unwrap();
+        for enabled in [false, true] {
+            let mut cfg = LauncherConfig::default();
+            cfg.launcher_version = "v2.2".into();
+            cfg.async_readbacks = enabled;
+            cfg.target_fps = 60;
+            cfg.save(&temp).unwrap();
+            for _ in 0..2 {
+                let loaded = LauncherConfig::load(&temp);
+                assert_eq!(loaded.launcher_version, default_launcher_version());
+                assert_eq!(loaded.async_readbacks, enabled);
+                assert_eq!(loaded.target_fps, 60);
+            }
+        }
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn missing_readback_option_uses_conservative_default() {
+        let mut value = serde_json::to_value(LauncherConfig::default()).unwrap();
+        value.as_object_mut().unwrap().remove("async_readbacks");
+        let loaded: LauncherConfig = serde_json::from_value(value).unwrap();
+        assert!(!loaded.async_readbacks);
+        assert!(loaded.patch_readbacks);
+    }
+
+    #[test]
+    fn test_launcher_version_is_v221() {
+        assert_eq!(default_launcher_version(), "v2.2.1");
         let def = LauncherConfig::default();
-        assert!(def.async_readbacks);
+        assert!(!def.async_readbacks);
         assert!(def.patch_readbacks);
         assert!(def.bonus_play_fix);
         assert!(def.discord_rpc_enabled);

@@ -24,7 +24,12 @@ last_run.log
 gow3.ini
 
 # Compiler build artifacts & archives
+target/
+**/target/
 launcher/target/
+GOW-Genel-launcher/target/
+GOW-Genel-launcher (kopya 1)/
 *.bak*
 *.zip*
 *.tar.gz
+bin/gpu/libspartanportgpu.so

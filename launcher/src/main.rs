@@ -43,6 +43,15 @@ fn main() -> eframe::Result<()> {
     logger::init_logger(&base_dir);
 
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--apply-settings") {
+        let config = config::LauncherConfig::load(&base_dir);
+        if let Err(error) = tuner::apply_settings(&base_dir, &config) {
+            log_error!("Settings could not be applied: {}", error);
+            std::process::exit(1);
+        }
+        log_info!("Settings applied successfully.");
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--play" || a == "--start" || a == "-p") {
         log_info!("Command line argument '--play' detected. Launching game directly...");
         let config = config::LauncherConfig::load(&base_dir);
